@@ -1,0 +1,55 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: demo
+      POSTGRES_PASSWORD: demonstracao-local
+      POSTGRES_DB: portfolio
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U demo -d portfolio"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - dados:/var/lib/postgresql/data
+  integrador:
+    build: .
+    command: ["node","servicos/integrador/server.js"]
+    environment:
+      DATABASE_URL: postgres://demo:demonstracao-local@db/portfolio
+    ports: ["127.0.0.1:8013:3000"]
+    depends_on:
+      db:
+        condition: service_healthy
+  crm:
+    build: .
+    command: ["node","servicos/crm/server.js"]
+    ports: ["127.0.0.1:8113:3000"]
+    depends_on: [integrador]
+  erp:
+    build: .
+    command: ["node","servicos/erp/server.js"]
+    environment:
+      DATABASE_URL: postgres://demo:demonstracao-local@db/portfolio
+    depends_on:
+      db:
+        condition: service_healthy
+  n8n:
+    image: n8nio/n8n:2.49.9
+    environment:
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+    volumes:
+      - n8n-dados:/home/node/.n8n
+      - ./workflows/vendas-ganhas.json:/demo/fluxo.json:ro
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        n8n import:workflow --input=/demo/fluxo.json
+        n8n publish:workflow --id=CRMvendasDemo001
+        exec n8n start
+volumes:
+  dados:
+  n8n-dados:

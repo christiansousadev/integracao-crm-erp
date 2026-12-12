@@ -1,0 +1,14 @@
+{
+  "id": "EVT-02",
+  "venda": "VEN-200",
+  "tipo": "venda.ganha",
+  "data": "2025-04-08",
+  "moeda": "BRL",
+  "itens": [
+    {
+      "sku": "DEMO-4",
+      "quantidade": 3,
+      "preco_centavos": 2000
+    }
+  ]
+}

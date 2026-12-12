@@ -1,0 +1,153 @@
+{
+  "id": "CRMvendasDemo001",
+  "name": "Integração de venda ganha",
+  "active": false,
+  "nodes": [
+    {
+      "id": "Entrada local",
+      "name": "Entrada local",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "vendas-demo",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "webhookId": "CRMvendasDemo001-entrada"
+    },
+    {
+      "id": "A cada minuto",
+      "name": "A cada minuto",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        180
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "Reservar venda",
+      "name": "Reservar venda",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://integrador:3000/reservar",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 10000
+        }
+      }
+    },
+    {
+      "id": "Entregar ao ERP",
+      "name": "Entregar ao ERP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://integrador:3000/entregar",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {
+          "timeout": 10000
+        }
+      }
+    },
+    {
+      "id": "Registrar resultado",
+      "name": "Registrar resultado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://integrador:3000/confirmar",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {
+          "timeout": 10000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Entrada local": {
+      "main": [
+        [
+          {
+            "node": "Reservar venda",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "A cada minuto": {
+      "main": [
+        [
+          {
+            "node": "Reservar venda",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reservar venda": {
+      "main": [
+        [
+          {
+            "node": "Entregar ao ERP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Entregar ao ERP": {
+      "main": [
+        [
+          {
+            "node": "Registrar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

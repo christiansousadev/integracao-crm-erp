@@ -1,25 +1,16 @@
-# Integração CRM → n8n → ERP
+# Sales integration from CRM to ERP
 
-Demonstre reentrega e indisponibilidade em uma rede Docker local. O CRM envia eventos ao integrador, que os persiste antes de confirmar o recebimento. O workflow do n8n reserva uma venda, aciona a entrega ao ERP e registra a resposta. O relógio do workflow também faz uma tentativa por minuto.
+[![Ler em português (PT-BR)](docs/readme-pt-br.svg)](README.pt-BR.md)
 
-```mermaid
-sequenceDiagram
-    participant CRM
-    participant IN as Integrador
-    participant FL as n8n
-    participant ERP
-    CRM->>IN: Evento de venda ganha
-    IN-->>CRM: Evento gravado
-    FL->>IN: Reservar próximo evento
-    FL->>IN: Entregar venda reservada
-    IN->>ERP: Criar ou obter pedido
-    ERP-->>IN: Pedido ou falha
-    FL->>IN: Confirmar ou reagendar
-```
+A sale arrives twice. The ERP then goes offline during the next sale. This local Node.js lab demonstrates how to acknowledge a CRM event after storing it in PostgreSQL, retry delivery through n8n and keep one order per sale.
 
-## Demonstração no PowerShell
+![Sales delivery report showing a duplicate submission, a failed delivery and two final orders totaling BRL 210](docs/report-en.png)
 
-Use Docker Compose e portas locais 8013 e 8113 disponíveis. Na primeira execução, as imagens e dependências são baixadas. Execute a sequência em um ambiente novo.
+*The sample run sends three requests for two distinct sales. Only two orders should appear in the ERP.*
+
+## Reproduce the outage
+
+Use PowerShell and Docker Compose in this directory. Keep ports `8013` and `8113` free and start with a fresh Compose project. The startup script builds the services, imports the [n8n workflow](workflows/vendas-ganhas.json) and waits for readiness.
 
 ```powershell
 .\scripts\iniciar.ps1
@@ -32,15 +23,39 @@ docker compose exec -T integrador npm test
 docker compose stop
 ```
 
-A primeira etapa cria apenas VEN-100 (R$ 150,00), mesmo recebendo EVT-01 duas vezes. A segunda mantém EVT-02 pendente com o erro da tentativa. A última entrega VEN-200 (R$ 60,00). Confira os dois pedidos e R$ 210,00 no total. A falha simulada requer que EVT-02 ainda não tenha sido concluído nessa base. Para uma nova demonstração integral, use outro nome de projeto Compose com volumes próprios, depois de parar a instância anterior.
+| Script stage | What to look for |
+|---|---|
+| `Duplicidade` | Two copies of `EVT-01` produce a single `VEN-100` for BRL 150.00. |
+| `VendaComErpIndisponivel` | The ERP is stopped. `EVT-02` remains pending with a recorded error. |
+| `Retomada` | The ERP receives `VEN-200` for BRL 60.00. The two orders total **BRL 210.00**. |
 
-## Interfaces e persistência
+If startup takes longer than the script allows, inspect `docker compose logs --tail 30 n8n` and `GET http://127.0.0.1:8013/workflow`. Start the demo after `pronto` is true. For another complete run, stop the previous stack and set `$env:COMPOSE_PROJECT_NAME = 'crm-demo-02'` before starting. An already completed `EVT-02` cannot reproduce the outage.
 
-- O CRM recebe os arquivos de [eventos fictícios](dados/exemplo) em `POST http://127.0.0.1:8113/vendas`.
-- O integrador expõe `GET /eventos`, `GET /pedidos` e `POST /processar` na porta 8013. O processamento passa pelo [workflow exportado](workflows/vendas-ganhas.json).
-- A reserva vence em 20 segundos. Falhas aguardam dois segundos antes da próxima tentativa. Após oito falhas, `POST /reprocessar` com o JSON do ID reabre um evento esgotado.
-- As tabelas PostgreSQL usam ID de evento e ID de venda únicos. O mesmo ID com dados diferentes retorna HTTP 409. Uma venda entregue e confirmada tardiamente pode ser repetida com o mesmo conteúdo sem duplicar o pedido.
+## Delivery and recovery
 
-Todos os serviços foram desenhados para demonstração local com dados artificiais. O editor n8n e o banco ficam na rede interna. As credenciais fixas do Compose são demonstrativas.
+```mermaid
+sequenceDiagram
+    participant CRM
+    participant I as Integration service
+    participant W as n8n
+    participant ERP
+    CRM->>I: Submit a won sale
+    I-->>CRM: Acknowledge the stored event
+    W->>I: Claim the next event
+    W->>I: Request delivery
+    I->>ERP: Create or retrieve the order
+    ERP-->>I: Return the order or a failure
+    W->>I: Confirm or reschedule
+```
 
-A suíte inicia processos de ERP e integrador em portas temporárias e cria um banco PostgreSQL exclusivo para verificar entregas concorrentes, conflito de conteúdo e confirmação perdida após gravar o pedido. Ao final, encerra apenas seus processos e remove esse banco de teste.
+- Send a [sample event](dados/exemplo) to `POST http://127.0.0.1:8113/vendas`. The [integration service](servicos/integrador/server.js) on port `8013` exposes `GET /eventos`, `GET /pedidos` and `POST /processar`. A scheduled workflow also attempts one delivery per minute.
+- A claim expires after 20 seconds. Failed events become eligible again after two seconds. After eight failed attempts, `POST /reprocessar` with `{"id":"EVT-02"}` reopens an exhausted event.
+- PostgreSQL enforces [unique event and sale IDs](sql/esquema.sql). Reusing an ID with conflicting content returns HTTP 409. A missing acknowledgement can trigger another delivery without creating another order.
+
+## What the tests cover
+
+The [integration test](tests/reentrega.test.js) runs isolated Node.js services and a temporary PostgreSQL database. It checks concurrent duplicates, mismatched payloads, expired claims and a lost acknowledgement after the ERP commits an order. The test removes its own database. The PowerShell scenario additionally exercises n8n and an actual ERP shutdown. The local credentials and sales data are fictitious.
+
+---
+
+[**Developer Christian Sousa**](https://christiansousa.dev)
